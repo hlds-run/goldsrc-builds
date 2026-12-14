@@ -1,0 +1,53 @@
+name: Build clean HLDS packages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: goldsrc-builds
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux, windows]
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      DD_TAG: DepotDownloader_3.4.0
+      DD_ASSET: DepotDownloader-linux-x64.zip
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Fetch pinned DepotDownloader release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh release download "$DD_TAG" --repo SteamRE/DepotDownloader --pattern "$DD_ASSET"
+          digest=$(gh api "repos/SteamRE/DepotDownloader/releases/tags/$DD_TAG" | jq -er --arg name "$DD_ASSET" '.assets[] | select(.name == $name) | .digest | select(test("^sha256:[a-f0-9]{64}$"))')
+          printf '%s  %s\n' "${digest#sha256:}" "$DD_ASSET" | sha256sum --strict -c -
+          mkdir depotdownloader
+          unzip -q "$DD_ASSET" -d depotdownloader
+          chmod +x depotdownloader/DepotDownloader
+          echo "DEPOTDOWNLOADER=$RUNNER_TEMP/depotdownloader/DepotDownloader" >> "$GITHUB_ENV"
+      - name: Fetch and verify two server packages
+        run: bash scripts/build.sh "$PLATFORM" "$RUNNER_TEMP/dist"
+      - name: Show sizes and digests, without uploading Valve files
+        run: |
+          cd "$RUNNER_TEMP/dist"
+          {
+            echo "## HLDS packages: $PLATFORM"
+            echo '~~~text'
+            du -h -- *.tar.xz
+            cat "sha256-$PLATFORM.txt"
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
