@@ -33,7 +33,7 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP"
           gh release download "$DD_TAG" --repo SteamRE/DepotDownloader --pattern "$DD_ASSET"
-          digest=$(gh api "repos/SteamRE/DepotDownloader/releases/tags/$DD_TAG" | jq -er --arg name "$DD_ASSET" '.assets[] | select(.name == $name) | .digest | select(test("^sha256:[a-f0-9]{64}$"))')
+          digest=sha256:a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53
           printf '%s  %s\n' "${digest#sha256:}" "$DD_ASSET" | sha256sum --strict -c -
           mkdir depotdownloader
           unzip -q "$DD_ASSET" -d depotdownloader
