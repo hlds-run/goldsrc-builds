@@ -9,16 +9,18 @@ Stock dedicated servers for classic GoldSrc games, assembled from the public Ste
 
 ## Server catalog
 
-| Game | Server directory | Steam game depot | Linux x86 / Windows x86 |
-| --- | --- | ---: | --- |
-| Half-Life Deathmatch | `valve` | 71 | Initial release target |
-| Counter-Strike 1.6 | `cstrike` | 11 | Initial release target |
-| Day of Defeat | `dod` | 31 | Next validation target |
-| Team Fortress Classic | `tfc` | 21 | Candidate |
-| Deathmatch Classic | `dmc` | 41 | Candidate |
-| Ricochet | `ricochet` | 61 | Candidate |
-| Half-Life: Opposing Force | `gearbox` | 51 | Candidate |
-| Counter-Strike: Condition Zero | `czero` | 81 | Candidate; also requires the Counter-Strike base |
+| Game | Directory | Depot | 🐧 Linux x86 | 🪟 Windows x86 | Status |
+| :--- | :--- | ---: | ---: | ---: | :--- |
+| ⚛️ **Half-Life Deathmatch** | `valve` | 71 | ~231 MiB | ~219 MiB | ✅ CI verified |
+| 🎯 **Counter-Strike 1.6** | `cstrike` | 11 | ~335 MiB | ~323 MiB | ✅ CI verified |
+| 🪖 **Day of Defeat** | `dod` | 31 | — | — | 🧪 Validation queued |
+| 🚩 **Team Fortress Classic** | `tfc` | 21 | — | — | 🧪 Validation queued |
+| 🏆 **Deathmatch Classic** | `dmc` | 41 | — | — | 🧪 Validation queued |
+| 💿 **Ricochet** | `ricochet` | 61 | — | — | 🧪 Validation queued |
+| 🔬 **Half-Life: Opposing Force** | `gearbox` | 51 | — | — | 🧪 Validation queued |
+| 🛡️ **Counter-Strike: Condition Zero** | `czero` | 81 | — | — | 🧪 Validation queued |
+
+Sizes are for compressed archives and may change with upstream Steam updates. A dash means no verified size yet. Follow the [candidate build results](https://github.com/hlds-run/goldsrc-builds/actions/workflows/validate-games.yml) for the additional games. Condition Zero is tested with the Counter-Strike base as well.
 
 A depot in the Steam catalog does not guarantee a usable standalone archive. Additional games are checked on both platforms before being added to the release set. This list is for the original GoldSrc servers; it does not cover Source editions or third-party mods.
 
