@@ -64,11 +64,7 @@ jobs:
           fetch 1 71 "$engine" "$redist"
           test -s "tree/$launcher"
           mv tree stock
-          printf '## GoldSrc candidate archives (%s)
-
-| Game | Result | Bytes | SHA-256 |
-| --- | --- | ---: | --- |
-' "$PLATFORM" >> "$GITHUB_STEP_SUMMARY"
+          printf '## GoldSrc candidate archives (%s)\n\n| Game | Result | Bytes | SHA-256 |\n| --- | --- | ---: | --- |\n' "$PLATFORM" >> "$GITHUB_STEP_SUMMARY"
           failed=0
           for game in "${games[@]}"; do
             echo "::group::$game / $PLATFORM"
@@ -80,8 +76,8 @@ jobs:
             name="goldsrc-hlds-$game-$PLATFORM-x86.tar.xz"
             reject=0
             if ! fetch "${depots[@]}"; then reject=1; fi
-            dll=$(awk -v key="$libkey" 'tolower($1)==key {gsub(/"/, "", $2); print $2; exit}' "tree/$game/liblist.gam" 2>/dev/null || true)
-            dll=$(printf '%s' "$dll" | tr '\' '/')
+            dll=$(awk -v key="$libkey" 'tolower($1)==key {gsub(/["\r]/, "", $2); print $2; exit}' "tree/$game/liblist.gam" 2>/dev/null || true)
+            dll=$(printf '%s' "$dll" | tr '\\' '/')
             if [[ ! "$dll" =~ ^dlls/[A-Za-z0-9_.-]+$ || ! -s "tree/$game/$dll" || ! -s "tree/$launcher" ]] ||
                [[ -e tree/hl.exe || -e tree/hl_linux ]] ||
                ! find "tree/$game/maps" -maxdepth 1 -type f -iname '*.bsp' -size +0c -print -quit | grep -q .; then
@@ -97,11 +93,9 @@ jobs:
                xz --test "$name" && tar -tJf "$name" > entries &&
                grep -Fxq "./$game/$dll" entries && grep -Fxq "./$launcher" entries; then
               digest=$(sha256sum "$name"); digest=${digest%% *}
-              printf '| %s | Passed | %s | `%s` |
-' "$game" "$(stat -c %s "$name")" "$digest" >> "$GITHUB_STEP_SUMMARY"
+              printf '| %s | Passed | %s | `%s` |\n' "$game" "$(stat -c %s "$name")" "$digest" >> "$GITHUB_STEP_SUMMARY"
             else
-              printf '| %s | Failed | | |
-' "$game" >> "$GITHUB_STEP_SUMMARY"
+              printf '| %s | Failed | | |\n' "$game" >> "$GITHUB_STEP_SUMMARY"
               failed=1
             fi
             rm -rf -- tree "$name" entries
