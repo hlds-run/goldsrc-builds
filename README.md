@@ -5,7 +5,7 @@
 [![Platforms: Linux x86 and Windows x86](https://img.shields.io/badge/platforms-Linux%20x86%20%7C%20Windows%20x86-informational)](#server-catalog)
 [![Archive format: tar.xz](https://img.shields.io/badge/archive-tar.xz-555)](#downloads)
 
-Stock dedicated servers for classic GoldSrc games, assembled from the public Steam branch of Half-Life Dedicated Server (App **90**). No ReHLDS, Metamod, AMX Mod X, or client launchers.
+Stock dedicated servers for classic GoldSrc games, assembled from Steam depots of Half-Life Dedicated Server (App **90**). No ReHLDS, Metamod, AMX Mod X, or client launchers.
 
 ## Server catalog
 
@@ -30,13 +30,14 @@ Open [GitHub Releases](https://github.com/hlds-run/goldsrc-builds/releases), pic
 
 ## Build or verify on demand
 
-Open [Actions → Build clean HLDS packages](https://github.com/hlds-run/goldsrc-builds/actions/workflows/build.yml) → **Run workflow** on `main`. Enable the publish checkbox to release the four initial archives; leave it off for a verification-only run. There are no scheduled or push-triggered builds. Archive validation checks files and checksums; it does not assert that a multiplayer server was started.
+Open [Actions → Build clean HLDS packages](https://github.com/hlds-run/goldsrc-builds/actions/workflows/build.yml) → **Run workflow** on `main`. Select **Steam branch**: `public` (default) or `steam_legacy` (pre-25th Anniversary engine). The publish checkbox applies only to `public`; legacy runs verify the archives without uploading them. Steam shared depots may use their public manifests when no legacy manifest exists, but the workflow rejects a fallback of the engine itself. There are no scheduled or push-triggered builds. Archive validation checks files and checksums; it does not assert that a multiplayer server was started.
 
 Locally, install [DepotDownloader 3.4.0](https://github.com/SteamRE/DepotDownloader/releases/tag/DepotDownloader_3.4.0), GNU tar, xz, and coreutils on Linux or WSL:
 
 ```sh
 DEPOTDOWNLOADER=/path/to/DepotDownloader bash scripts/build.sh linux
 DEPOTDOWNLOADER=/path/to/DepotDownloader bash scripts/build.sh windows
+DEPOTDOWNLOADER=/path/to/DepotDownloader bash scripts/build.sh linux dist/steam_legacy steam_legacy
 ```
 
 Output is written to `dist/`. Builds use `xz -9e`; upstream updates may change future archives. Git tracks only the build recipe. See [Valve’s dedicated server list](https://developer.valvesoftware.com/wiki/Dedicated_Servers_List) for install targets.
