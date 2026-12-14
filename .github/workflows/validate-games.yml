@@ -1,0 +1,110 @@
+name: Validate additional GoldSrc games
+
+on:
+  workflow_dispatch:
+    inputs:
+      games:
+        description: Game to assemble (all runs all six additional targets)
+        default: all
+        type: choice
+        options: [all, dod, tfc, dmc, ricochet, gearbox, czero]
+
+permissions:
+  contents: read
+concurrency:
+  group: goldsrc-builds
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Assemble candidate archives (${{ matrix.platform }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        platform: [linux, windows]
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      GAMES: ${{ inputs.games }}
+    steps:
+      - name: Fetch and verify pinned DepotDownloader
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh release download DepotDownloader_3.4.0 --repo SteamRE/DepotDownloader --pattern DepotDownloader-linux-x64.zip
+          echo 'a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53  DepotDownloader-linux-x64.zip' | sha256sum --strict -c -
+          unzip -q DepotDownloader-linux-x64.zip -d depotdownloader
+          chmod +x depotdownloader/DepotDownloader
+      - name: Assemble and verify without uploading any binary assets
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          unset TAR_OPTIONS XZ_OPT XZ_DEFAULTS
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          cd "$work"
+          dd="$RUNNER_TEMP/depotdownloader/DepotDownloader"
+          case "$PLATFORM" in
+            linux) engine=4; redist=1006; launcher=hlds_linux; libkey=gamedll_linux ;;
+            windows) engine=5; redist=1004; launcher=hlds.exe; libkey=gamedll ;;
+            *) exit 64 ;;
+          esac
+          candidates=(dod tfc dmc ricochet gearbox czero)
+          case "$GAMES" in
+            all) games=("${candidates[@]}") ;;
+            dod|tfc|dmc|ricochet|gearbox|czero) games=("$GAMES") ;;
+            *) exit 64 ;;
+          esac
+          fetch() { "$dd" -app 90 -depot "$@" -os "$PLATFORM" -osarch 32 -dir tree -validate; }
+          mkdir tree
+          fetch 1 71 "$engine" "$redist"
+          test -s "tree/$launcher"
+          mv tree stock
+          printf '## GoldSrc candidate archives (%s)
+
+| Game | Result | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+' "$PLATFORM" >> "$GITHUB_STEP_SUMMARY"
+          failed=0
+          for game in "${games[@]}"; do
+            echo "::group::$game / $PLATFORM"
+            cp -a --reflink=auto stock tree
+            case "$game" in
+              dod) depots=(31) ;; tfc) depots=(21) ;; dmc) depots=(41) ;;
+              ricochet) depots=(61) ;; gearbox) depots=(51) ;; czero) depots=(11 81) ;;
+            esac
+            name="goldsrc-hlds-$game-$PLATFORM-x86.tar.xz"
+            reject=0
+            if ! fetch "${depots[@]}"; then reject=1; fi
+            dll=$(awk -v key="$libkey" 'tolower($1)==key {gsub(/"/, "", $2); print $2; exit}' "tree/$game/liblist.gam" 2>/dev/null || true)
+            dll=$(printf '%s' "$dll" | tr '\' '/')
+            if [[ ! "$dll" =~ ^dlls/[A-Za-z0-9_.-]+$ || ! -s "tree/$game/$dll" || ! -s "tree/$launcher" ]] ||
+               [[ -e tree/hl.exe || -e tree/hl_linux ]] ||
+               ! find "tree/$game/maps" -maxdepth 1 -type f -iname '*.bsp' -size +0c -print -quit | grep -q .; then
+              echo 'Missing launcher, declared game library or maps; or found a client launcher.'
+              reject=1
+            fi
+            excludes=(--exclude='./.DepotDownloader' --exclude='./steamapps')
+            for other in "${candidates[@]}" cstrike; do
+              [[ "$other" == "$game" || ( "$game" == czero && "$other" == cstrike ) ]] || excludes+=("--exclude=./$other")
+            done
+            if [[ "$reject" == 0 ]] &&
+               (tar --sort=name --format=gnu --owner=0 --group=0 --numeric-owner --mtime=@0 "${excludes[@]}" -cf - -C tree . | xz -T1 -9e --check=crc64 > "$name") &&
+               xz --test "$name" && tar -tJf "$name" > entries &&
+               grep -Fxq "./$game/$dll" entries && grep -Fxq "./$launcher" entries; then
+              digest=$(sha256sum "$name"); digest=${digest%% *}
+              printf '| %s | Passed | %s | `%s` |
+' "$game" "$(stat -c %s "$name")" "$digest" >> "$GITHUB_STEP_SUMMARY"
+            else
+              printf '| %s | Failed | | |
+' "$game" >> "$GITHUB_STEP_SUMMARY"
+              failed=1
+            fi
+            rm -rf -- tree "$name" entries
+            echo '::endgroup::'
+          done
+          exit "$failed"
