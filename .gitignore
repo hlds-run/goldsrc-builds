@@ -1,0 +1,4 @@
+/dist/
+*.tar.xz
+/account.config
+/.DepotDownloader/
