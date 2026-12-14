@@ -2,6 +2,11 @@ name: Build clean HLDS packages
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the four verified stock HLDS archives as a release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,12 +21,14 @@ jobs:
     timeout-minutes: 35
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         platform: [linux, windows]
     env:
       PLATFORM: ${{ matrix.platform }}
       DD_TAG: DepotDownloader_3.4.0
       DD_ASSET: DepotDownloader-linux-x64.zip
+      DD_SHA256: a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53
     steps:
       - uses: actions/checkout@v7
         with:
@@ -33,21 +40,53 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP"
           gh release download "$DD_TAG" --repo SteamRE/DepotDownloader --pattern "$DD_ASSET"
-          digest=sha256:a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53
-          printf '%s  %s\n' "${digest#sha256:}" "$DD_ASSET" | sha256sum --strict -c -
+          printf '%s  %s\n' "$DD_SHA256" "$DD_ASSET" | sha256sum --strict -c -
           mkdir depotdownloader
           unzip -q "$DD_ASSET" -d depotdownloader
           chmod +x depotdownloader/DepotDownloader
           echo "DEPOTDOWNLOADER=$RUNNER_TEMP/depotdownloader/DepotDownloader" >> "$GITHUB_ENV"
       - name: Fetch and verify two server packages
         run: bash scripts/build.sh "$PLATFORM" "$RUNNER_TEMP/dist"
-      - name: Show sizes and digests, without uploading Valve files
+      - name: Show package digests
+        run: cat "$RUNNER_TEMP/dist/sha256-$PLATFORM.txt" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: inputs.publish && github.ref == 'refs/heads/main'
+        with:
+          name: hlds-${{ matrix.platform }}
+          path: ${{ runner.temp }}/dist/*
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: hlds-*
+          merge-multiple: true
+          path: dist
+      - name: Verify and publish the exact four archives
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          cd "$RUNNER_TEMP/dist"
-          {
-            echo "## HLDS packages: $PLATFORM"
-            echo '~~~text'
-            du -h -- *.tar.xz
-            cat "sha256-$PLATFORM.txt"
-            echo '~~~'
-          } >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          archives=(goldsrc-hlds-{valve,cstrike}-{linux,windows}-x86.tar.xz)
+          for archive in "${archives[@]}"; do test -s "$archive"; xz --test "$archive"; done
+          sha256sum --strict -c sha256-linux.txt
+          sha256sum --strict -c sha256-windows.txt
+          sha256sum "${archives[@]}" > SHA256SUMS.txt
+          tag="hlds-$(date -u +%Y%m%d)-$GITHUB_RUN_NUMBER"
+          gh release create "$tag" --draft --target "$GITHUB_SHA" \
+            --title "Stock GoldSrc HLDS — $(date -u +%F)" \
+            --notes 'Four stock Steam App 90 server archives: Half-Life (valve) and Counter-Strike 1.6 (cstrike), for Linux and Windows x86. No ReHLDS, Metamod or AMX Mod X. Extract the matching .tar.xz and use SHA256SUMS.txt to check it. CI verifies the downloaded files and packages; it does not start a multiplayer server.' \
+            -- "${archives[@]}" SHA256SUMS.txt
+          gh release view "$tag" --json assets --jq '.assets | select(length == 5 and all(.[]; .size > 0)) | length' | grep -Fx 5
+          gh release edit "$tag" --draft=false --latest
+          gh release view "$tag" --json isDraft,assets,url --jq 'select(.isDraft == false and (.assets | length == 5)) | .url' | grep -E '^https://github.com/' | tee -a "$GITHUB_STEP_SUMMARY"
