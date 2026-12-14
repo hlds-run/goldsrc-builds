@@ -3,6 +3,11 @@ name: Build clean HLDS packages
 on:
   workflow_dispatch:
     inputs:
+      steam_branch:
+        description: Steam branch (legacy builds are verification-only)
+        type: choice
+        options: [public, steam_legacy]
+        default: public
       publish:
         description: Publish the four verified stock HLDS archives as a release
         type: boolean
@@ -26,10 +31,16 @@ jobs:
         platform: [linux, windows]
     env:
       PLATFORM: ${{ matrix.platform }}
+      STEAM_BRANCH: ${{ inputs.steam_branch }}
       DD_TAG: DepotDownloader_3.4.0
       DD_ASSET: DepotDownloader-linux-x64.zip
       DD_SHA256: a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53
     steps:
+      - name: Reject publish requests for steam_legacy
+        if: inputs.publish && inputs.steam_branch != 'public'
+        run: |
+          echo '::error::Publishing is enabled only for public; uncheck publish for steam_legacy.'
+          exit 1
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -46,11 +57,19 @@ jobs:
           chmod +x depotdownloader/DepotDownloader
           echo "DEPOTDOWNLOADER=$RUNNER_TEMP/depotdownloader/DepotDownloader" >> "$GITHUB_ENV"
       - name: Fetch and verify two server packages
-        run: bash scripts/build.sh "$PLATFORM" "$RUNNER_TEMP/dist"
+        run: bash scripts/build.sh "$PLATFORM" "$RUNNER_TEMP/dist" "$STEAM_BRANCH"
       - name: Show package digests
-        run: cat "$RUNNER_TEMP/dist/sha256-$PLATFORM.txt" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          cd "$RUNNER_TEMP/dist"
+          {
+            echo "## $STEAM_BRANCH / $PLATFORM"
+            echo '~~~text'
+            du -h -- *.tar.xz
+            cat "sha256-$PLATFORM.txt"
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
-        if: inputs.publish && github.ref == 'refs/heads/main'
+        if: inputs.publish && inputs.steam_branch == 'public' && github.ref == 'refs/heads/main'
         with:
           name: hlds-${{ matrix.platform }}
           path: ${{ runner.temp }}/dist/*
@@ -59,7 +78,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: inputs.publish && github.ref == 'refs/heads/main'
+    if: inputs.publish && inputs.steam_branch == 'public' && github.ref == 'refs/heads/main'
     needs: package
     runs-on: ubuntu-latest
     permissions:
