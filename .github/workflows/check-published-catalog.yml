@@ -1,0 +1,21 @@
+name: Check published component catalog
+
+on:
+  pull_request:
+    paths:
+      - COMPONENT-CATALOG.md
+      - scripts/check-published-catalog.py
+      - .github/workflows/check-published-catalog.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 scripts/check-published-catalog.py
