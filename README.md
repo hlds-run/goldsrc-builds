@@ -9,18 +9,18 @@ Stock dedicated servers for classic GoldSrc games, assembled from Steam depots o
 
 ## Server catalog
 
-| Game | Directory | Depot | Linux x86 | Windows x86 | Status |
-| :--- | :--- | ---: | ---: | ---: | :--- |
-| **Half-Life Deathmatch** | `valve` | 71 | ~231 MiB | ~219 MiB | CI verified |
-| **Counter-Strike 1.6** | `cstrike` | 11 | ~335 MiB | ~323 MiB | CI verified |
-| **Day of Defeat** | `dod` | 31 | 397.1 MiB | 384.9 MiB | CI verified · not published |
-| **Team Fortress Classic** | `tfc` | 21 | 275.8 MiB | 263.8 MiB | CI verified · not published |
-| **Deathmatch Classic** | `dmc` | 41 | 247.4 MiB | 235.2 MiB | CI verified · not published |
-| **Ricochet** | `ricochet` | 61 | 234.9 MiB | 222.7 MiB | CI verified · not published |
-| **Half-Life: Opposing Force** | `gearbox` | 51 | 340.5 MiB | 328.3 MiB | CI verified · not published |
-| **Counter-Strike: Condition Zero** | `czero` | 81 | 490.8 MiB | 478.7 MiB | CI verified · not published |
+| Game | Directory | Depot | `public` Linux x86 | `public` Windows x86 | `steam_legacy` Linux x86 | `steam_legacy` Windows x86 |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| **Half-Life Deathmatch** | `valve` | 71 | [~231 MiB](https://github.com/hlds-run/goldsrc-builds/actions/runs/49401211617#summary-152051242273) | [~219 MiB](https://github.com/hlds-run/goldsrc-builds/actions/runs/49401211617#summary-152051242761) | [~211 MiB](https://github.com/hlds-run/goldsrc-builds/actions/runs/49409779349#summary-152147730579) | [~202 MiB](https://github.com/hlds-run/goldsrc-builds/actions/runs/49409779349#summary-152147729897) |
+| **Counter-Strike 1.6** | `cstrike` | 11 | [~335 MiB](https://github.com/hlds-run/goldsrc-builds/actions/runs/49401211617#summary-152051242273) | [~323 MiB](https://github.com/hlds-run/goldsrc-builds/actions/runs/49401211617#summary-152051242761) | [~315 MiB](https://github.com/hlds-run/goldsrc-builds/actions/runs/49409779349#summary-152147730579) | [~305 MiB](https://github.com/hlds-run/goldsrc-builds/actions/runs/49409779349#summary-152147729897) |
+| **Day of Defeat** | `dod` | 31 | [397.1 MiB](https://github.com/hlds-run/goldsrc-builds/actions/runs/49408893602#summary-152081177444) | [384.9 MiB](https://github.com/hlds-run/goldsrc-builds/actions/runs/49408893602#summary-152081178113) | Not tested | Not tested |
+| **Team Fortress Classic** | `tfc` | 21 | [275.8 MiB](https://github.com/hlds-run/goldsrc-builds/actions/runs/49408893602#summary-152081177444) | [263.8 MiB](https://github.com/hlds-run/goldsrc-builds/actions/runs/49408893602#summary-152081178113) | Not tested | Not tested |
+| **Deathmatch Classic** | `dmc` | 41 | [247.4 MiB](https://github.com/hlds-run/goldsrc-builds/actions/runs/49408893602#summary-152081177444) | [235.2 MiB](https://github.com/hlds-run/goldsrc-builds/actions/runs/49408893602#summary-152081178113) | Not tested | Not tested |
+| **Ricochet** | `ricochet` | 61 | [234.9 MiB](https://github.com/hlds-run/goldsrc-builds/actions/runs/49408893602#summary-152081177444) | [222.7 MiB](https://github.com/hlds-run/goldsrc-builds/actions/runs/49408893602#summary-152081178113) | Not tested | Not tested |
+| **Half-Life: Opposing Force** | `gearbox` | 51 | [340.5 MiB](https://github.com/hlds-run/goldsrc-builds/actions/runs/49408893602#summary-152081177444) | [328.3 MiB](https://github.com/hlds-run/goldsrc-builds/actions/runs/49408893602#summary-152081178113) | Not tested | Not tested |
+| **Counter-Strike: Condition Zero** | `czero` | 81 | [490.8 MiB](https://github.com/hlds-run/goldsrc-builds/actions/runs/49408893602#summary-152081177444) | [478.7 MiB](https://github.com/hlds-run/goldsrc-builds/actions/runs/49408893602#summary-152081178113) | Not tested | Not tested |
 
-Sizes are for compressed archives and may change with upstream Steam updates. See the [validation run](https://github.com/hlds-run/goldsrc-builds/actions/runs/49408893602) for exact byte sizes and SHA-256 checksums of the six additional games. CI verification does not imply a release download is available. Condition Zero is tested with the Counter-Strike base as well.
+Sizes are for compressed archives and may change with upstream Steam updates. Size links labeled here are **CI results, not downloads**. Published binary assets, when available, are listed under [GitHub Releases](https://github.com/hlds-run/goldsrc-builds/releases). See the [validation run](https://github.com/hlds-run/goldsrc-builds/actions/runs/49408893602) for exact byte sizes and SHA-256 checksums of the six additional games. CI verification does not imply a release download is available. Condition Zero is tested with the Counter-Strike base as well.
 
 A depot in the Steam catalog does not guarantee a usable standalone archive. Additional games are checked on both platforms before being added to the release set. This list is for the original GoldSrc servers; it does not cover Source editions or third-party mods.
 
