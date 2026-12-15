@@ -3,6 +3,10 @@ name: Validate additional GoldSrc games
 on:
   workflow_dispatch:
     inputs:
+      publish:
+        description: Add all six archives to the existing public GitHub release
+        type: boolean
+        default: false
       steam_branch:
         description: Steam branch to verify
         default: public
@@ -17,7 +21,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: goldsrc-builds
+  group: goldsrc-candidates-${{ inputs.steam_branch }}-${{ inputs.publish }}
   cancel-in-progress: false
 
 jobs:
@@ -34,7 +38,13 @@ jobs:
       PLATFORM: ${{ matrix.platform }}
       GAMES: ${{ inputs.games }}
       STEAM_BRANCH: ${{ inputs.steam_branch }}
+      PUBLISH: ${{ inputs.publish }}
     steps:
+      - name: Check release scope
+        if: inputs.publish && (inputs.games != 'all' || github.ref != 'refs/heads/main')
+        run: |
+          echo '::error::Publishing requires all six games and the main ref.'
+          exit 1
       - name: Fetch and verify pinned DepotDownloader
         env:
           GH_TOKEN: ${{ github.token }}
@@ -45,7 +55,7 @@ jobs:
           echo 'a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53  DepotDownloader-linux-x64.zip' | sha256sum --strict -c -
           unzip -q DepotDownloader-linux-x64.zip -d depotdownloader
           chmod +x depotdownloader/DepotDownloader
-      - name: Assemble and verify without uploading any binary assets
+      - name: Assemble and verify candidate archives
         run: |
           set -euo pipefail
           export LC_ALL=C
@@ -53,6 +63,7 @@ jobs:
           work=$(mktemp -d)
           trap 'rm -rf -- "$work"' EXIT
           cd "$work"
+          mkdir -p "$RUNNER_TEMP/extra-dist"
           dd="$RUNNER_TEMP/depotdownloader/DepotDownloader"
           case "$PLATFORM" in
             linux) engine=4; redist=1006; launcher=hlds_linux; libkey=gamedll_linux ;;
@@ -110,6 +121,7 @@ jobs:
                grep -Fxq "./$game/$dll" entries && grep -Fxq "./$launcher" entries; then
               digest=$(sha256sum "$name"); digest=${digest%% *}
               printf '| %s | Passed | %s | `%s` |\n' "$game" "$(stat -c %s "$name")" "$digest" >> "$GITHUB_STEP_SUMMARY"
+              if [[ "$PUBLISH" == true ]]; then cp -- "$name" "$RUNNER_TEMP/extra-dist/"; fi
             else
               printf '| %s | Failed | | |\n' "$game" >> "$GITHUB_STEP_SUMMARY"
               failed=1
@@ -118,3 +130,80 @@ jobs:
             echo '::endgroup::'
           done
           exit "$failed"
+
+      - uses: actions/upload-artifact@v7
+        if: inputs.publish && inputs.games == 'all' && github.ref == 'refs/heads/main'
+        with:
+          name: extra-${{ matrix.platform }}
+          path: ${{ runner.temp }}/extra-dist/*.tar.xz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    needs: validate
+    if: inputs.publish && inputs.games == 'all' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: extra-*
+          merge-multiple: true
+          path: dist
+      - name: Add verified assets to existing release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          STEAM_BRANCH: ${{ inputs.steam_branch }}
+        run: |
+          set -euo pipefail
+          suffix=
+          case "$STEAM_BRANCH" in
+            public) ;;
+            steam_legacy) suffix=-steam_legacy ;;
+            *) exit 64 ;;
+          esac
+          tag="$STEAM_BRANCH"
+          endpoint="repos/$GH_REPO/releases/tags/$tag"
+          gh api "$endpoint" > before.json
+          jq -e --arg tag "$tag" '.draft == false and .immutable != true and .tag_name == $tag' before.json
+          shopt -s nullglob
+          files=(*.tar.xz)
+          [[ "${#files[@]}" == 12 ]]
+          expected=(goldsrc-hlds-{dod,tfc,dmc,ricochet,gearbox,czero}-{linux,windows}-x86"$suffix".tar.xz)
+          for file in "${expected[@]}"; do test -s "$file"; xz --test "$file"; done
+          sha256sum -- "${expected[@]}" > SHA256SUMS-additional.txt
+          for file in "${expected[@]}" SHA256SUMS-additional.txt; do
+            local_digest=$(sha256sum -- "$file"); local_digest=${local_digest%% *}
+            remote_digest=$(jq -r --arg name "$file" '.assets[] | select(.name == $name) | .digest // "unknown"' before.json)
+            if [[ -z "$remote_digest" ]]; then
+              gh release upload "$tag" "$file"
+            elif [[ "$remote_digest" != "sha256:$local_digest" ]]; then
+              echo "::error::Existing asset $file differs; refusing to overwrite it."
+              exit 1
+            fi
+          done
+          gh api "$endpoint" > after.json
+          for file in "${expected[@]}" SHA256SUMS-additional.txt; do
+            local_digest=$(sha256sum -- "$file"); local_digest=${local_digest%% *}
+            jq -e --arg name "$file" --arg digest "sha256:$local_digest" \
+              'any(.assets[]; .name == $name and .digest == $digest and .state == "uploaded")' after.json >/dev/null
+          done
+          jq -e --slurpfile old before.json \
+            '.assets as $current | ($current | length) == 18 and all($old[0].assets[]; . as $previous | any($current[]; .id == $previous.id and .digest == $previous.digest))' \
+            after.json >/dev/null
+          cat > notes.md <<'NOTES'
+          Ready-to-extract GoldSrc dedicated server archives from Steam App 90 for Linux and Windows x86. Use these downloads when SteamCMD stalls, pulls an incomplete install, or requires repeated downloads. Pick the archive for your game and platform; you do not need SteamCMD to download or extract it.
+
+          Included: Half-Life Deathmatch, Counter-Strike 1.6, Day of Defeat, Team Fortress Classic, Deathmatch Classic, Ricochet, Half-Life: Opposing Force, and Counter-Strike: Condition Zero.
+
+          This release contains one Steam branch. The tag is the branch name. For steam_legacy, Steam may share some game files between branches; the engine itself is checked to prevent a fallback to the current branch.
+
+          Verify Half-Life and Counter-Strike 1.6 against SHA256SUMS.txt and the other six games against SHA256SUMS-additional.txt. See the [download catalog](https://hlds-run.github.io/goldsrc-builds/#server-catalog) for platform links and archive sizes.
+          NOTES
+          gh release edit "$tag" --notes-file notes.md
+          jq -r .html_url after.json >> "$GITHUB_STEP_SUMMARY"
