@@ -7,7 +7,7 @@
 
 Ready-to-extract GoldSrc dedicated server archives for Linux and Windows x86. GitHub Actions downloads the official Steam dedicated-server files, assembles each package, and publishes the archives with SHA-256 checksums. Pick your game, platform, and branch below. You don't need SteamCMD or a build script to download or unpack a package.
 
-[Latest stable release](https://github.com/hlds-run/goldsrc-builds/releases/latest) · [Steam Legacy (build 8684)](https://hlds-run.github.io/goldsrc-builds/8684/)
+[Latest stable release](https://github.com/hlds-run/goldsrc-builds/releases/latest)
 
 ## Server catalog
 
