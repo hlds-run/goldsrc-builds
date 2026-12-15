@@ -5,7 +5,7 @@
 [![Platforms: Linux x86 and Windows x86](https://img.shields.io/badge/platforms-Linux%20x86%20%7C%20Windows%20x86-informational)](#server-catalog)
 [![Archive format: tar.xz](https://img.shields.io/badge/archive-tar.xz-555)](#downloads)
 
-Stock dedicated servers for classic GoldSrc games, assembled from Steam depots of Half-Life Dedicated Server (App **90**). No ReHLDS, Metamod, AMX Mod X, or client launchers.
+Ready-to-extract GoldSrc dedicated server archives for Linux and Windows x86, assembled from Steam App 90 with DepotDownloader. Use these downloads when SteamCMD stalls, produces an incomplete install, or is impractical on the target machine. Choose the game, Steam branch, and platform, then download and extract the archive. SteamCMD is not needed to download or unpack it.
 
 ## Server catalog
 
