@@ -13,14 +13,14 @@ Stock dedicated servers for classic GoldSrc games, assembled from Steam depots o
 | :--- | :--- | ---: | ---: | ---: | :--- |
 | ⚛️ **Half-Life Deathmatch** | `valve` | 71 | ~231 MiB | ~219 MiB | ✅ CI verified |
 | 🎯 **Counter-Strike 1.6** | `cstrike` | 11 | ~335 MiB | ~323 MiB | ✅ CI verified |
-| 🪖 **Day of Defeat** | `dod` | 31 | — | — | 🧪 Validation queued |
-| 🚩 **Team Fortress Classic** | `tfc` | 21 | — | — | 🧪 Validation queued |
-| 🏆 **Deathmatch Classic** | `dmc` | 41 | — | — | 🧪 Validation queued |
-| 💿 **Ricochet** | `ricochet` | 61 | — | — | 🧪 Validation queued |
-| 🔬 **Half-Life: Opposing Force** | `gearbox` | 51 | — | — | 🧪 Validation queued |
-| 🛡️ **Counter-Strike: Condition Zero** | `czero` | 81 | — | — | 🧪 Validation queued |
+| 🪖 **Day of Defeat** | `dod` | 31 | 397.1 MiB | 384.9 MiB | ✅ CI verified · not published |
+| 🚩 **Team Fortress Classic** | `tfc` | 21 | 275.8 MiB | 263.8 MiB | ✅ CI verified · not published |
+| 🏆 **Deathmatch Classic** | `dmc` | 41 | 247.4 MiB | 235.2 MiB | ✅ CI verified · not published |
+| 💿 **Ricochet** | `ricochet` | 61 | 234.9 MiB | 222.7 MiB | ✅ CI verified · not published |
+| 🔬 **Half-Life: Opposing Force** | `gearbox` | 51 | 340.5 MiB | 328.3 MiB | ✅ CI verified · not published |
+| 🛡️ **Counter-Strike: Condition Zero** | `czero` | 81 | 490.8 MiB | 478.7 MiB | ✅ CI verified · not published |
 
-Sizes are for compressed archives and may change with upstream Steam updates. A dash means no verified size yet. Follow the [candidate build results](https://github.com/hlds-run/goldsrc-builds/actions/workflows/validate-games.yml) for the additional games. Condition Zero is tested with the Counter-Strike base as well.
+Sizes are for compressed archives and may change with upstream Steam updates. See the [validation run](https://github.com/hlds-run/goldsrc-builds/actions/runs/49408893602) for exact byte sizes and SHA-256 checksums of the six additional games. CI verification does not imply a release download is available. Condition Zero is tested with the Counter-Strike base as well.
 
 A depot in the Steam catalog does not guarantee a usable standalone archive. Additional games are checked on both platforms before being added to the release set. This list is for the original GoldSrc servers; it does not cover Source editions or third-party mods.
 
