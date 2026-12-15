@@ -29,3 +29,9 @@ A depot in the Steam catalog does not guarantee a usable standalone archive. Add
 ## Downloads
 
 Open [GitHub Releases](https://github.com/hlds-run/goldsrc-builds/releases), pick the archive for your game and platform, and download the matching checksum file: `SHA256SUMS.txt` for Half-Life Deathmatch and Counter-Strike 1.6, or `SHA256SUMS-additional.txt` for the other six games. On Linux, compare `sha256sum <archive>` against its entry and extract with `tar -xJf <archive>`. On Windows, use `Get-FileHash <archive> -Algorithm SHA256` and an xz-compatible unpacker. The Counter-Strike 1.6 package includes its required Half-Life base.
+
+## Standalone components
+
+Use [Public components](https://github.com/hlds-run/goldsrc-builds/releases/tag/components-public) or [Steam Legacy components](https://github.com/hlds-run/goldsrc-builds/releases/tag/components-steam_legacy) if you only need one part. Each release has direct Linux and Windows links for the engine, Steam runtime, shared Half-Life base, and individual games. The Counter-Strike 1.6 and Condition Zero archives do not include the engine.
+
+To assemble a complete server yourself, unpack the runtime, engine, Half-Life base, then the game for the same branch and platform. For Condition Zero, unpack the Counter-Strike 1.6 archive before the Condition Zero archive. The full-server catalog above is unchanged.
