@@ -145,19 +145,20 @@ def pack(output, files, level):
     return actual
 
 
-def inventory(path):
+def inventory(path, *, stock=False):
     actual = {}
     with lzma.open(path, "rb") as compressed:
         with tarfile.open(fileobj=compressed, mode="r|") as archive:
             for entry in archive:
                 if entry.isdir():
                     continue
-                if not entry.isfile() or entry.name in actual:
+                name = entry.name.removeprefix("./") if stock else entry.name
+                if not entry.isfile() or name in actual:
                     raise ValueError(f"invalid or duplicate member: {entry.name}")
-                validate_name(entry.name)
+                validate_name(name)
                 with archive.extractfile(entry) as stream:
                     digest = hashlib.file_digest(stream, "sha256").hexdigest()
-                actual[entry.name] = (entry.size, entry.mode, digest)
+                actual[name] = (entry.size, entry.mode, digest)
         # Read through the XZ footer so structural corruption is detected.
         while compressed.read(1024 * 1024):
             pass
@@ -266,7 +267,7 @@ def compare(platform, branch, game, source, aggregate):
         if item["asset"] != name or sha(path) != item["sha256"]:
             raise ValueError(f"unexpected asset bytes: {name}")
         merged.update(inventory(path))
-    reference = inventory(aggregate)
+    reference = inventory(aggregate, stock=True)
     if merged != reference:
         missing = sorted(reference.keys() - merged.keys())
         extra = sorted(merged.keys() - reference.keys())

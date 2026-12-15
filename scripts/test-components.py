@@ -2,7 +2,7 @@
 """Exercise the actual build + combine commands without external downloads."""
 import hashlib
 import json
-import lzma
+import io
 import os
 from pathlib import Path
 import subprocess
@@ -96,6 +96,21 @@ class ComponentsTest(unittest.TestCase):
                         expected = {"czero": b"81", "cstrike": b"11"}.get(game["id"], runtime)
                         self.assertEqual(assembled["overlay.txt"], expected)
                         self.assertEqual("cstrike/liblist.gam" in assembled, game["id"] in ("cstrike", "czero"))
+                # GNU tar's stock producer archives every name beneath './'.
+                ref = self.root / "aggregate.tar.xz"
+                rows = {row["id"]: row for row in index["packages"] if row["os"] == "linux"}
+                files = {}
+                for layer in ("runtime", "engine", "base"):
+                    with tarfile.open(output / rows[layer]["asset"], "r:xz") as pack:
+                        for member in pack:
+                            files[member.name] = member.mode, pack.extractfile(member).read()
+                with tarfile.open(ref, "w:xz", format=tarfile.GNU_FORMAT) as stock:
+                    for name, (mode, content) in files.items():
+                        member = tarfile.TarInfo("./" + name)
+                        member.size, member.mode = len(content), mode
+                        stock.addfile(member, io.BytesIO(content))
+                result = self.command("compare", "linux", branch, "valve", self.root / branch / "linux", ref)
+                self.assertEqual(result.returncode, 0, result.stderr)
                 source_pack = next((self.root / branch / "linux").glob("*.tar.xz"))
                 source_pack.write_bytes(b"corrupted")
                 proc = self.command("combine", branch, self.root / branch, self.root / "corrupt")
