@@ -13,6 +13,10 @@ on:
         type: choice
         options: [public, steam_legacy]
         default: public
+      publish_components:
+        description: Publish the verified component catalog pair from run 49552578795 (main only)
+        type: boolean
+        default: false
       publish:
         description: Publish verified Half-Life and CS 1.6 archives (main only)
         type: boolean
@@ -27,6 +31,7 @@ concurrency:
 
 jobs:
   package:
+    if: "!inputs.publish_components"
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
@@ -83,19 +88,80 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+
+  component-input:
+    # Read-only cross-run transfer. Release permission remains with the existing publish job.
+    if: inputs.publish_components && !inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    env:
+      PRODUCER_RUN: '49552578795'
+      PRODUCER_SHA: 5b4885937518dfcb8cbb573d1fe2663059cce421
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify the exact completed GoldSrc component catalogs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          gh api "$api/actions/runs/$PRODUCER_RUN" | jq -e --arg sha "$PRODUCER_SHA" --arg repo "$GITHUB_REPOSITORY" '
+            .status == "completed" and .conclusion == "success" and .event == "workflow_dispatch"
+            and .head_branch == "main" and .head_sha == $sha and .repository.full_name == $repo
+            and .head_repository.full_name == $repo and .path == ".github/workflows/build-components.yml"
+          ' >/dev/null
+          work="$RUNNER_TEMP/verified-components"
+          mkdir "$work"
+          for branch in public steam_legacy; do
+            case "$branch" in
+              public) id=16887820983; digest=948ed7634be941b5b17dd85681063c8d1efc8b9a9d0b0d19f0230bd905c4e3cf ;;
+              steam_legacy) id=16886047033; digest=b70ec99fc3266698097ccf526ed9753f6b870774c5e667ccdd1060995b49b6cf ;;
+            esac
+            gh api "$api/actions/artifacts/$id" \
+              | jq -e --arg name "components-$branch" --arg digest "sha256:$digest" \
+                --arg sha "$PRODUCER_SHA" --argjson run "$PRODUCER_RUN" '
+                .name == $name and .digest == $digest and .expired == false
+                and .workflow_run.id == $run and .workflow_run.head_sha == $sha
+                and .workflow_run.head_branch == "main"
+              ' >/dev/null
+            gh api "$api/actions/artifacts/$id/zip" > "$work/source.zip"
+            python3 scripts/stage-components-release.py "$work/source.zip" "$branch" "$work/$branch" --zip-sha256 "$digest" \
+              | tee "$work/$branch.log"
+            grep -E '^[0-9a-f]{64}  goldsrc-component' "$work/$branch.log" > "$work/$branch/SHA256SUMS.txt"
+            test "$(wc -l < "$work/$branch/SHA256SUMS.txt")" = 21
+            rm -- "$work/source.zip" "$work/$branch.log"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: verified-component-release-input
+          path: ${{ runner.temp }}/verified-components/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
   publish:
-    if: inputs.publish && github.ref == 'refs/heads/main'
-    needs: package
+    if: >-
+      ${{ always() && github.ref == 'refs/heads/main' &&
+      ((inputs.publish && !inputs.publish_components && needs.package.result == 'success') ||
+      (inputs.publish_components && !inputs.publish && needs.component-input.result == 'success')) }}
+    needs: [package, component-input]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v7
+        if: "!inputs.publish_components"
         with:
           pattern: hlds-*
           merge-multiple: true
           path: dist
       - name: Verify and publish the exact four archives
+        if: "!inputs.publish_components"
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
@@ -132,3 +198,18 @@ jobs:
           [[ "$tag" != public ]] || latest=true
           gh release edit "$tag" --draft=false --latest="$latest"
           gh release view "$tag" --json isDraft,assets,url --jq 'select(.isDraft == false and (.assets | length == 5)) | .url' | grep -E '^https://github.com/' | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v7
+        if: inputs.publish_components
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        if: inputs.publish_components
+        with:
+          name: verified-component-release-input
+          path: ${{ runner.temp }}/verified-components
+      - name: Publish both verified modular releases without changing latest
+        if: inputs.publish_components
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash scripts/publish-components.sh "$RUNNER_TEMP/verified-components" 5b4885937518dfcb8cbb573d1fe2663059cce421
