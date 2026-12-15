@@ -3,6 +3,11 @@ name: Validate additional GoldSrc games
 on:
   workflow_dispatch:
     inputs:
+      steam_branch:
+        description: Steam branch to verify
+        default: public
+        type: choice
+        options: [public, steam_legacy]
       games:
         description: Game to assemble (all runs all six additional targets)
         default: all
@@ -28,6 +33,7 @@ jobs:
     env:
       PLATFORM: ${{ matrix.platform }}
       GAMES: ${{ inputs.games }}
+      STEAM_BRANCH: ${{ inputs.steam_branch }}
     steps:
       - name: Fetch and verify pinned DepotDownloader
         env:
@@ -59,12 +65,22 @@ jobs:
             dod|tfc|dmc|ricochet|gearbox|czero) games=("$GAMES") ;;
             *) exit 64 ;;
           esac
-          fetch() { "$dd" -app 90 -depot "$@" -os "$PLATFORM" -osarch 32 -dir tree -validate; }
+          suffix=
+          case "$STEAM_BRANCH" in
+            public) ;;
+            steam_legacy) suffix=-steam_legacy ;;
+            *) exit 64 ;;
+          esac
+          fetch() { "$dd" -app 90 -depot "$@" -branch "$STEAM_BRANCH" -os "$PLATFORM" -osarch 32 -dir tree -validate; }
           mkdir tree
-          fetch 1 71 "$engine" "$redist"
+          fetch 1 71 "$engine" "$redist" 2>&1 | tee engine.log
+          if [[ "$STEAM_BRANCH" == steam_legacy ]] && grep -Fq "Warning: Depot $engine does not have branch named" engine.log; then
+            echo "::error::Steam did not provide the requested legacy engine depot."
+            exit 1
+          fi
           test -s "tree/$launcher"
           mv tree stock
-          printf '## GoldSrc candidate archives (%s)\n\n| Game | Result | Bytes | SHA-256 |\n| --- | --- | ---: | --- |\n' "$PLATFORM" >> "$GITHUB_STEP_SUMMARY"
+          printf '## GoldSrc candidate archives (%s / %s)\n\n| Game | Result | Bytes | SHA-256 |\n| --- | --- | ---: | --- |\n' "$STEAM_BRANCH" "$PLATFORM" >> "$GITHUB_STEP_SUMMARY"
           failed=0
           for game in "${games[@]}"; do
             echo "::group::$game / $PLATFORM"
@@ -73,7 +89,7 @@ jobs:
               dod) depots=(31) ;; tfc) depots=(21) ;; dmc) depots=(41) ;;
               ricochet) depots=(61) ;; gearbox) depots=(51) ;; czero) depots=(11 81) ;;
             esac
-            name="goldsrc-hlds-$game-$PLATFORM-x86.tar.xz"
+            name="goldsrc-hlds-$game-$PLATFORM-x86$suffix.tar.xz"
             reject=0
             if ! fetch "${depots[@]}"; then reject=1; fi
             dll=$(awk -v key="$libkey" 'tolower($1)==key {gsub(/["\r]/, "", $2); print $2; exit}' "tree/$game/liblist.gam" 2>/dev/null || true)
