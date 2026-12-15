@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       steam_branch:
-        description: Steam branch (legacy builds are verification-only)
+        description: Steam branch
         type: choice
         options: [public, steam_legacy]
         default: public
       publish:
-        description: Publish the four verified stock HLDS archives as a release
+        description: Publish verified Half-Life and CS 1.6 archives (main only)
         type: boolean
         default: false
 
@@ -36,10 +36,10 @@ jobs:
       DD_ASSET: DepotDownloader-linux-x64.zip
       DD_SHA256: a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53
     steps:
-      - name: Reject publish requests for steam_legacy
-        if: inputs.publish && inputs.steam_branch != 'public'
+      - name: Require main for public releases
+        if: inputs.publish && github.ref != 'refs/heads/main'
         run: |
-          echo '::error::Publishing is enabled only for public; uncheck publish for steam_legacy.'
+          echo '::error::Run from main to publish; uncheck publish to verify on other refs.'
           exit 1
       - uses: actions/checkout@v7
         with:
@@ -69,7 +69,7 @@ jobs:
             echo '~~~'
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
-        if: inputs.publish && inputs.steam_branch == 'public' && github.ref == 'refs/heads/main'
+        if: inputs.publish && github.ref == 'refs/heads/main'
         with:
           name: hlds-${{ matrix.platform }}
           path: ${{ runner.temp }}/dist/*
@@ -78,7 +78,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: inputs.publish && inputs.steam_branch == 'public' && github.ref == 'refs/heads/main'
+    if: inputs.publish && github.ref == 'refs/heads/main'
     needs: package
     runs-on: ubuntu-latest
     permissions:
@@ -94,18 +94,35 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          STEAM_BRANCH: ${{ inputs.steam_branch }}
         run: |
           set -euo pipefail
-          archives=(goldsrc-hlds-{valve,cstrike}-{linux,windows}-x86.tar.xz)
+          suffix=
+          case "$STEAM_BRANCH" in
+            public) ;;
+            steam_legacy) suffix=-steam_legacy ;;
+            *) exit 64 ;;
+          esac
+          archives=(goldsrc-hlds-{valve,cstrike}-{linux,windows}-x86"$suffix".tar.xz)
           for archive in "${archives[@]}"; do test -s "$archive"; xz --test "$archive"; done
           sha256sum --strict -c sha256-linux.txt
           sha256sum --strict -c sha256-windows.txt
           sha256sum "${archives[@]}" > SHA256SUMS.txt
-          tag="hlds-$(date -u +%Y%m%d)-$GITHUB_RUN_NUMBER"
-          gh release create "$tag" --draft --target "$GITHUB_SHA" \
-            --title "Stock GoldSrc HLDS — $(date -u +%F)" \
+          tag="$STEAM_BRANCH"
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA" || {
+            echo "::error::main changed during this build; rerun from the current main."
+            exit 1
+          }
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::error::A release already exists for $tag; refusing to overwrite its files."
+            exit 1
+          fi
+          gh release create "$tag" --draft --target main \
+            --title "Stock GoldSrc HLDS ($STEAM_BRANCH)" \
             --notes 'Four stock Steam App 90 server archives: Half-Life (valve) and Counter-Strike 1.6 (cstrike), for Linux and Windows x86. No ReHLDS, Metamod or AMX Mod X. Extract the matching .tar.xz and use SHA256SUMS.txt to check it. CI verifies the downloaded files and packages; it does not start a multiplayer server.' \
             -- "${archives[@]}" SHA256SUMS.txt
           gh release view "$tag" --json assets --jq '.assets | select(length == 5 and all(.[]; .size > 0)) | length' | grep -Fx 5
-          gh release edit "$tag" --draft=false --latest
+          latest=false
+          [[ "$tag" != public ]] || latest=true
+          gh release edit "$tag" --draft=false --latest="$latest"
           gh release view "$tag" --json isDraft,assets,url --jq 'select(.isDraft == false and (.assets | length == 5)) | .url' | grep -E '^https://github.com/' | tee -a "$GITHUB_STEP_SUMMARY"
