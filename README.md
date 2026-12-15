@@ -258,4 +258,4 @@ DEPOTDOWNLOADER=/path/to/DepotDownloader bash scripts/build.sh windows
 DEPOTDOWNLOADER=/path/to/DepotDownloader bash scripts/build.sh linux dist/steam_legacy steam_legacy
 ```
 
-Output is written to `dist/`. Builds use `xz -9e`; upstream updates may change future archives. Git tracks only the build recipe. See [Valve’s dedicated server list](https://developer.valvesoftware.com/wiki/Dedicated_Servers_List) for install targets.
+Output is written to `dist/`. Linux and Windows CI jobs run in parallel. The default `balanced` profile uses `xz -6`; select `maximum` (`xz -9e`) when reproducing the original compression settings. Both use the same `.tar.xz` format and SHA-256 verification. To select a profile locally, set `GOLDSRC_COMPRESSION=maximum` or `GOLDSRC_COMPRESSION=balanced`. Upstream updates may change future archives. Git tracks only the build recipe. See [Valve’s dedicated server list](https://developer.valvesoftware.com/wiki/Dedicated_Servers_List) for install targets.

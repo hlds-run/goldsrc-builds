@@ -28,6 +28,11 @@ case "$game" in
   czero) games=(czero); depots=(11 81) ;;
   *) echo "Unsupported game: $game" >&2; exit 64 ;;
 esac
+case "${GOLDSRC_COMPRESSION:-balanced}" in
+  balanced) preset=-6 ;;
+  maximum) preset=-9e ;;
+  *) echo 'Unsupported GOLDSRC_COMPRESSION (use balanced or maximum)' >&2; exit 64 ;;
+esac
 export LC_ALL=C
 unset XZ_OPT XZ_DEFAULTS TAR_OPTIONS
 work=$(mktemp -d)
@@ -64,11 +69,12 @@ for path in hl.exe hl_linux valve/addons cstrike/addons; do
 done
 
 for game in "${games[@]}"; do
+  SECONDS=0
   cdargs=(--exclude='./.DepotDownloader' --exclude='./steamapps')
   if [[ "$game" == valve ]]; then cdargs+=(--exclude='./cstrike'); fi
   name=goldsrc-hlds-$game-$platform-x86$suffix.tar.xz
   tar --sort=name --format=gnu --owner=0 --group=0 --numeric-owner --mtime=@0 \
-    "${cdargs[@]}" -cf - -C "$base" . | xz -T1 -9e --check=crc64 > "$work/$name"
+    "${cdargs[@]}" -cf - -C "$base" . | xz -T1 "$preset" --check=crc64 > "$work/$name"
   xz --test "$work/$name"
   tar -tJf "$work/$name" > "$work/entries"
   grep -Fxq "./$launcher" "$work/entries"
@@ -77,6 +83,7 @@ for game in "${games[@]}"; do
     echo "Unexpected Counter-Strike files in Half-Life archive" >&2
     exit 1
   fi
+  printf '%s: %s bytes, %ss to pack and verify (%s)\n' "$name" "$(stat -c %s "$work/$name")" "$SECONDS" "${GOLDSRC_COMPRESSION:-balanced}"
 done
 
 archives=()

@@ -3,6 +3,11 @@ name: Build clean HLDS packages
 on:
   workflow_dispatch:
     inputs:
+      compression:
+        description: Archive compression (use maximum to reproduce the original recipe)
+        type: choice
+        options: [balanced, maximum]
+        default: balanced
       steam_branch:
         description: Steam branch
         type: choice
@@ -26,12 +31,13 @@ jobs:
     timeout-minutes: 35
     strategy:
       fail-fast: false
-      max-parallel: 1
+      max-parallel: 2
       matrix:
         platform: [linux, windows]
     env:
       PLATFORM: ${{ matrix.platform }}
       STEAM_BRANCH: ${{ inputs.steam_branch }}
+      GOLDSRC_COMPRESSION: ${{ inputs.compression }}
       DD_TAG: DepotDownloader_3.4.0
       DD_ASSET: DepotDownloader-linux-x64.zip
       DD_SHA256: a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53

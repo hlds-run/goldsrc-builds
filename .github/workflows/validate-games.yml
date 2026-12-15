@@ -3,6 +3,11 @@ name: Validate additional GoldSrc games
 on:
   workflow_dispatch:
     inputs:
+      compression:
+        description: Archive compression (use maximum to reproduce the original recipe)
+        type: choice
+        options: [balanced, maximum]
+        default: balanced
       publish:
         description: Add all six archives to the existing public GitHub release
         type: boolean
@@ -31,13 +36,14 @@ jobs:
     timeout-minutes: 100
     strategy:
       fail-fast: false
-      max-parallel: 1
+      max-parallel: 2
       matrix:
         platform: [linux, windows]
     env:
       PLATFORM: ${{ matrix.platform }}
       GAMES: ${{ inputs.games }}
       STEAM_BRANCH: ${{ inputs.steam_branch }}
+      GOLDSRC_COMPRESSION: ${{ inputs.compression }}
       PUBLISH: ${{ inputs.publish }}
     steps:
       - name: Check release scope
@@ -60,6 +66,11 @@ jobs:
           set -euo pipefail
           export LC_ALL=C
           unset TAR_OPTIONS XZ_OPT XZ_DEFAULTS
+          case "$GOLDSRC_COMPRESSION" in
+            balanced) preset=-6 ;;
+            maximum) preset=-9e ;;
+            *) echo "::error::Unsupported compression profile"; exit 64 ;;
+          esac
           work=$(mktemp -d)
           trap 'rm -rf -- "$work"' EXIT
           cd "$work"
@@ -84,6 +95,7 @@ jobs:
           esac
           fetch() { "$dd" -app 90 -depot "$@" -branch "$STEAM_BRANCH" -os "$PLATFORM" -osarch 32 -dir tree -validate; }
           mkdir tree
+          SECONDS=0
           fetch 1 71 "$engine" "$redist" 2>&1 | tee engine.log
           if [[ "$STEAM_BRANCH" == steam_legacy ]] && grep -Fq "Warning: Depot $engine does not have branch named" engine.log; then
             echo "::error::Steam did not provide the requested legacy engine depot."
@@ -91,7 +103,8 @@ jobs:
           fi
           test -s "tree/$launcher"
           mv tree stock
-          printf '## GoldSrc candidate archives (%s / %s)\n\n| Game | Result | Bytes | SHA-256 |\n| --- | --- | ---: | --- |\n' "$STEAM_BRANCH" "$PLATFORM" >> "$GITHUB_STEP_SUMMARY"
+          base_seconds=$SECONDS
+          printf '## GoldSrc candidate archives (%s / %s)\n\nProfile: `%s`. Shared depot download: %ss.\n\n| Game | Result | Bytes | Download (s) | Pack and verify (s) | SHA-256 |\n| --- | --- | ---: | ---: | ---: | --- |\n' "$STEAM_BRANCH" "$PLATFORM" "$GOLDSRC_COMPRESSION" "$base_seconds" >> "$GITHUB_STEP_SUMMARY"
           failed=0
           for game in "${games[@]}"; do
             echo "::group::$game / $PLATFORM"
@@ -102,7 +115,9 @@ jobs:
             esac
             name="goldsrc-hlds-$game-$PLATFORM-x86$suffix.tar.xz"
             reject=0
+            SECONDS=0
             if ! fetch "${depots[@]}"; then reject=1; fi
+            download_seconds=$SECONDS
             dll=$(awk -v key="$libkey" 'tolower($1)==key {gsub(/["\r]/, "", $2); print $2; exit}' "tree/$game/liblist.gam" 2>/dev/null || true)
             dll=$(printf '%s' "$dll" | tr '\\' '/')
             if [[ ! "$dll" =~ ^dlls/[A-Za-z0-9_.-]+$ || ! -s "tree/$game/$dll" || ! -s "tree/$launcher" ]] ||
@@ -115,15 +130,16 @@ jobs:
             for other in "${candidates[@]}" cstrike; do
               [[ "$other" == "$game" || ( "$game" == czero && "$other" == cstrike ) ]] || excludes+=("--exclude=./$other")
             done
+            SECONDS=0
             if [[ "$reject" == 0 ]] &&
-               (tar --sort=name --format=gnu --owner=0 --group=0 --numeric-owner --mtime=@0 "${excludes[@]}" -cf - -C tree . | xz -T1 -9e --check=crc64 > "$name") &&
+               (tar --sort=name --format=gnu --owner=0 --group=0 --numeric-owner --mtime=@0 "${excludes[@]}" -cf - -C tree . | xz -T1 "$preset" --check=crc64 > "$name") &&
                xz --test "$name" && tar -tJf "$name" > entries &&
                grep -Fxq "./$game/$dll" entries && grep -Fxq "./$launcher" entries; then
               digest=$(sha256sum "$name"); digest=${digest%% *}
-              printf '| %s | Passed | %s | `%s` |\n' "$game" "$(stat -c %s "$name")" "$digest" >> "$GITHUB_STEP_SUMMARY"
+              printf '| %s | Passed | %s | %s | %s | `%s` |\n' "$game" "$(stat -c %s "$name")" "$download_seconds" "$SECONDS" "$digest" >> "$GITHUB_STEP_SUMMARY"
               if [[ "$PUBLISH" == true ]]; then cp -- "$name" "$RUNNER_TEMP/extra-dist/"; fi
             else
-              printf '| %s | Failed | | |\n' "$game" >> "$GITHUB_STEP_SUMMARY"
+              printf '| %s | Failed | | %s | %s | |\n' "$game" "$download_seconds" "$SECONDS" >> "$GITHUB_STEP_SUMMARY"
               failed=1
             fi
             rm -rf -- tree "$name" entries
