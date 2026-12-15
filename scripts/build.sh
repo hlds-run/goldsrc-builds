@@ -4,6 +4,7 @@ set -euo pipefail
 platform=${1:-}
 out=${2:-dist}
 branch=${3:-public}
+game=${4:-standard}
 suffix=
 case "$branch" in
   public) ;;
@@ -13,7 +14,19 @@ esac
 case "$platform" in
   linux) engine=4; redist=1006; launcher=hlds_linux; extension=so ;;
   windows) engine=5; redist=1004; launcher=hlds.exe; extension=dll ;;
-  *) echo "Usage: $0 linux|windows [output-directory] [public|steam_legacy]" >&2; exit 64 ;;
+  *) echo "Usage: $0 linux|windows [output-directory] [public|steam_legacy] [standard|valve|cstrike|dod|tfc|dmc|ricochet|gearbox|czero]" >&2; exit 64 ;;
+esac
+case "$game" in
+  standard) games=(valve cstrike); depots=(11) ;;
+  valve) games=(valve); depots=() ;;
+  cstrike) games=(cstrike); depots=(11) ;;
+  dod) games=(dod); depots=(31) ;;
+  tfc) games=(tfc); depots=(21) ;;
+  dmc) games=(dmc); depots=(41) ;;
+  ricochet) games=(ricochet); depots=(61) ;;
+  gearbox) games=(gearbox); depots=(51) ;;
+  czero) games=(czero); depots=(11 81) ;;
+  *) echo "Unsupported game: $game" >&2; exit 64 ;;
 esac
 export LC_ALL=C
 unset XZ_OPT XZ_DEFAULTS TAR_OPTIONS
@@ -23,7 +36,7 @@ base=$work/steam
 mkdir -p -- "$base" "$out"
 
 # App 90 grants the shared and game depots to the dedicated-server installation.
-"${DEPOTDOWNLOADER:-DepotDownloader}" -app 90 -depot 1 71 11 "$engine" "$redist" \
+"${DEPOTDOWNLOADER:-DepotDownloader}" -app 90 -depot 1 71 "$engine" "$redist" "${depots[@]}" \
   -branch "$branch" -os "$platform" -osarch 32 -dir "$base" -validate 2>&1 | tee "$work/download.log"
 
 if [[ "$branch" == steam_legacy ]] && grep -Fq "Warning: Depot $engine does not have branch named" "$work/download.log"; then
@@ -32,10 +45,15 @@ if [[ "$branch" == steam_legacy ]] && grep -Fq "Warning: Depot $engine does not 
 fi
 
 test -s "$base/$launcher"
-for game in valve cstrike; do
+for game in "${games[@]}"; do
   test -s "$base/$game/liblist.gam"
-  find "$base/$game/dlls" -maxdepth 1 -type f -name "*.$extension" -size +0c -print -quit | grep -q .
-  find "$base/$game/maps" -maxdepth 1 -type f -name '*.bsp' -size +0c -print -quit | grep -q .
+  libkey=gamedll
+  [[ "$platform" != linux ]] || libkey=gamedll_linux
+  dll=$(awk -v key="$libkey" 'tolower($1)==key {gsub(/["\r]/, "", $2); print $2; exit}' "$base/$game/liblist.gam" | tr '\\' '/')
+  [[ "$dll" =~ ^dlls/[A-Za-z0-9_.-]+[.]$extension$ ]]
+  test -s "$base/$game/$dll"
+  find "$base/$game/maps" -maxdepth 1 -type f -iname '*.bsp' -size +0c -print -quit | grep -q .
+  test ! -e "$base/$game/addons"
 done
 
 for path in hl.exe hl_linux valve/addons cstrike/addons; do
@@ -45,7 +63,7 @@ for path in hl.exe hl_linux valve/addons cstrike/addons; do
   fi
 done
 
-for game in valve cstrike; do
+for game in "${games[@]}"; do
   cdargs=(--exclude='./.DepotDownloader' --exclude='./steamapps')
   if [[ "$game" == valve ]]; then cdargs+=(--exclude='./cstrike'); fi
   name=goldsrc-hlds-$game-$platform-x86$suffix.tar.xz
@@ -61,8 +79,10 @@ for game in valve cstrike; do
   fi
 done
 
-for game in valve cstrike; do
+archives=()
+for game in "${games[@]}"; do
   name=goldsrc-hlds-$game-$platform-x86$suffix.tar.xz
   mv -- "$work/$name" "$out/$name"
+  archives+=("$name")
 done
-(cd -- "$out"; sha256sum goldsrc-hlds-{valve,cstrike}-"$platform"-x86"$suffix".tar.xz > "sha256-$platform.txt")
+(cd -- "$out"; sha256sum "${archives[@]}" > "sha256-$platform.txt")
