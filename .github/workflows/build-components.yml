@@ -1,0 +1,120 @@
+name: Build GoldSrc component packs
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/build-components.yml
+      - scripts/build-components.py
+      - scripts/test-components.py
+  workflow_dispatch:
+    inputs:
+      steam_branch:
+        description: Steam branch to assemble
+        type: choice
+        options: [public, steam_legacy, both]
+        default: both
+      compression:
+        description: Archive compression profile
+        type: choice
+        options: [balanced, maximum]
+        default: balanced
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 scripts/test-components.py
+
+  build:
+    if: github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux, windows]
+        branch: ${{ fromJSON(inputs.steam_branch == 'both' && '["public","steam_legacy"]' || format('["{0}"]', inputs.steam_branch)) }}
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      BRANCH: ${{ matrix.branch }}
+      COMPRESSION: ${{ inputs.compression }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Fetch and verify pinned DepotDownloader
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download DepotDownloader_3.4.0 --repo SteamRE/DepotDownloader --pattern DepotDownloader-linux-x64.zip
+          echo 'a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53  DepotDownloader-linux-x64.zip' | sha256sum --strict -c -
+          unzip -q DepotDownloader-linux-x64.zip -d depotdownloader
+          chmod +x depotdownloader/DepotDownloader
+          echo "DEPOTDOWNLOADER=$RUNNER_TEMP/depotdownloader/DepotDownloader" >> "$GITHUB_ENV"
+      - name: Build and verify component packs
+        run: python3 scripts/build-components.py build "$PLATFORM" "$BRANCH" "$RUNNER_TEMP/components" --compression "$COMPRESSION"
+      - name: Independently verify stock aggregate parity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          suffix=
+          [[ "$BRANCH" != steam_legacy ]] || suffix=-steam_legacy
+          stocks="$RUNNER_TEMP/stocks"
+          mkdir "$stocks"
+          for game in valve czero; do
+            name="goldsrc-hlds-$game-$PLATFORM-x86$suffix.tar.xz"
+            digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$BRANCH" \
+              --jq ".assets[] | select(.name == \"$name\") | .digest")"
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            gh release download "$BRANCH" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$stocks"
+            printf '%s  %s\n' "${digest#sha256:}" "$stocks/$name" | sha256sum --strict -c -
+            python3 scripts/build-components.py compare "$PLATFORM" "$BRANCH" "$game" "$RUNNER_TEMP/components" "$stocks/$name"
+            rm -- "$stocks/$name"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: component-parts-${{ matrix.branch }}-${{ matrix.platform }}
+          path: ${{ runner.temp }}/components/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  catalog:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: ${{ fromJSON(inputs.steam_branch == 'both' && '["public","steam_legacy"]' || format('["{0}"]', inputs.steam_branch)) }}
+    env:
+      BRANCH: ${{ matrix.branch }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: component-parts-${{ matrix.branch }}-linux
+          path: ${{ runner.temp }}/layers/linux
+      - uses: actions/download-artifact@v7
+        with:
+          name: component-parts-${{ matrix.branch }}-windows
+          path: ${{ runner.temp }}/layers/windows
+      - name: Assemble verified release-ready artifact
+        run: python3 scripts/build-components.py combine "$BRANCH" "$RUNNER_TEMP/layers" "$RUNNER_TEMP/assets"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: components-${{ matrix.branch }}
+          path: ${{ runner.temp }}/assets/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
