@@ -1,0 +1,134 @@
+name: Publish immutable web assets v1
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/publish-web-assets-v1.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: goldsrc-web-assets-v1
+  cancel-in-progress: false
+
+env:
+  ASSET_BRANCH: web-assets-v1
+  ASSET_PATH: stock-assets/v1
+  PACKER_COMMIT: 27ec622a1b8d87a66720a1e8123fa827a771cfc3
+  EXPECTED_MANIFEST_SHA256: 7eb9e0c4f79c0ef2fc47724bfe997fd0975b497eda22027e302a764afbfe6d5c
+  RELEASE_BASE: https://github.com/hlds-run/goldsrc-builds/releases/download/public
+  RAW_BASE: https://raw.githubusercontent.com/hlds-run/goldsrc-builds
+
+jobs:
+  publish:
+    if: github.repository == 'hlds-run/goldsrc-builds' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out publication repository
+        uses: actions/checkout@v7
+        with:
+          path: host
+          ref: main
+
+      - name: Check whether immutable publication already exists
+        id: existing
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git -C host ls-remote --exit-code origin "refs/heads/$ASSET_BRANCH" > "$RUNNER_TEMP/existing-asset-ref"; then
+            echo 'present=true' >> "$GITHUB_OUTPUT"
+            observed="$(cut -f1 "$RUNNER_TEMP/existing-asset-ref")"
+            [[ "$observed" =~ ^[0-9a-f]{40}$ ]]
+            echo "sha=$observed" >> "$GITHUB_OUTPUT"
+          else
+            status=$?
+            test "$status" -eq 2
+            echo 'present=false' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out reviewed asset packer and BSP decoder
+        if: steps.existing.outputs.present == 'false'
+        uses: actions/checkout@v7
+        with:
+          repository: hlds-run/docs
+          ref: 27ec622a1b8d87a66720a1e8123fa827a771cfc3
+          path: packer-source
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/pack-stock-goldsrc-assets.mjs
+            /src/lib/goldsrc-assets/studio-bsp.mjs
+
+      - name: Set up Node
+        if: steps.existing.outputs.present == 'false'
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Build and verify the authorized data-only pack
+        if: steps.existing.outputs.present == 'false'
+        working-directory: packer-source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PACKER_COMMIT"
+          packer='scripts/pack-stock-goldsrc-assets.mjs'
+          mkdir -p "$RUNNER_TEMP/goldsrc-source"
+          for game in cstrike valve; do
+            read -r name bytes < <(node --input-type=module -e '
+              import { STOCK_ARCHIVES } from "./scripts/pack-stock-goldsrc-assets.mjs";
+              const source = STOCK_ARCHIVES[process.argv[1]];
+              if (!source) process.exit(1);
+              console.log(source.name, source.bytes);
+            ' "$game")
+            curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https'               --connect-timeout 20 --max-time 300 --retry 3 --retry-all-errors --max-filesize "$bytes"               --output "$RUNNER_TEMP/goldsrc-source/$name" "$RELEASE_BASE/$name"
+            test "$(stat -c '%s' "$RUNNER_TEMP/goldsrc-source/$name")" = "$bytes"
+          done
+          node "$packer"             --cstrike "$RUNNER_TEMP/goldsrc-source/goldsrc-hlds-cstrike-linux-x86.tar.xz"             --valve "$RUNNER_TEMP/goldsrc-source/goldsrc-hlds-valve-linux-x86.tar.xz"             --out "$RUNNER_TEMP/goldsrc-browser-output"
+          node "$packer" --verify "$RUNNER_TEMP/goldsrc-browser-output" --require-wads
+          printf '%s  %s\n' "$EXPECTED_MANIFEST_SHA256" "$RUNNER_TEMP/goldsrc-browser-output/manifest.json" | sha256sum --check
+          rm -- "$RUNNER_TEMP/goldsrc-source/"*.tar.xz
+
+      - name: Publish only under the new orphan data branch
+        if: steps.existing.outputs.present == 'false'
+        id: push
+        working-directory: host
+        shell: bash
+        run: |
+          set -euo pipefail
+          git switch --orphan "$ASSET_BRANCH"
+          mkdir -p -- "$(dirname "$ASSET_PATH")"
+          mv -- "$RUNNER_TEMP/goldsrc-browser-output" "$ASSET_PATH"
+          git add -- "$ASSET_PATH"
+          git -c user.name='github-actions[bot]'             -c user.email='41898282+github-actions[bot]@users.noreply.github.com'             -c commit.gpgsign=false commit --quiet -m 'Опубликовать штатные ресурсы GoldSrc для веб-просмотра'
+          expected="$(git rev-parse HEAD)"
+          # A non-forced push cannot replace a concurrent independent orphan.
+          # Existing versions are intentionally never updated or removed.
+          git push origin "HEAD:refs/heads/$ASSET_BRANCH"
+          echo "sha=$expected" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the immutable branch and real browser endpoint
+        working-directory: host
+        shell: bash
+        env:
+          BEFORE: ${{ steps.existing.outputs.sha }}
+          CREATED: ${{ steps.push.outputs.sha }}
+        run: |
+          set -euo pipefail
+          expected="${CREATED:-$BEFORE}"
+          observed="$(git ls-remote --exit-code origin "refs/heads/$ASSET_BRANCH" | cut -f1)"
+          [[ "$expected" =~ ^[0-9a-f]{40}$ ]]
+          test "$observed" = "$expected"
+          manifest="$RAW_BASE/$ASSET_BRANCH/$ASSET_PATH/manifest.json"
+          curl --fail --silent --show-error --proto '=https' --max-filesize 4194304             --connect-timeout 15 --max-time 40 --retry 8 --retry-delay 4 --retry-all-errors             -H 'Origin: https://hlds-run.github.io'             -D "$RUNNER_TEMP/goldsrc-raw-headers" -o "$RUNNER_TEMP/goldsrc-raw-manifest"             "$manifest?v=$expected"
+          printf '%s  %s\n' "$EXPECTED_MANIFEST_SHA256" "$RUNNER_TEMP/goldsrc-raw-manifest" | sha256sum --check
+          grep -Eiq '^access-control-allow-origin:[[:blank:]]*\*[[:space:]]*$' "$RUNNER_TEMP/goldsrc-raw-headers"
+          {
+            echo '### GoldSrc web assets v1'
+            printf 'Immutable data commit: `%s`\n\n' "$expected"
+            printf 'Verified browser manifest: [%s](%s)\n' "$manifest" "$manifest"
+          } >> "$GITHUB_STEP_SUMMARY"
